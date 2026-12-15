@@ -1,0 +1,28 @@
+{
+  "name": "pg-bus",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/api.ts",
+    "start": "bun src/api.ts",
+    "test": "bun run sdk && bun test --timeout 30000",
+    "typecheck": "tsc --noEmit",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "bun src/db/migrate.ts",
+    "sdk": "cd sdk && rm -rf dist && ../node_modules/.bin/tsc -p tsconfig.json --typeRoots ../node_modules/@types"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.23",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11",
+    "typescript": "^7.0.2"
+  },
+  "version": "0.1.0",
+  "description": "Publish/subscribe between services with only Postgres: a small service, a web UI and an SDK (one WebSocket per process)",
+  "license": "MIT"
+}

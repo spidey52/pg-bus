@@ -1,0 +1,3 @@
+# `bun run test`: a throwaway database events_test on the local events-db (test/setup.ts) and fake subscribers.
+[test]
+preload = ["./test/setup.ts"]

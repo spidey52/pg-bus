@@ -1,0 +1,16 @@
+node_modules
+test
+compose.yaml
+compose.dev.yaml
+Makefile
+README.md
+AGENTS.md
+Dockerfile
+.dockerignore
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+.DS_Store
+sdk

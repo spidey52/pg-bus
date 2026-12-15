@@ -1,0 +1,58 @@
+# pg-bus with its own Postgres, to try it or to run it on one server:
+#   cp .env.example .env      set ADMIN_TOKEN (DATABASE_URL below points at the db service)
+#   docker compose up -d      → http://localhost:4024/ui/
+# The migrate service brings the database up to date before the API starts (the API refuses an old database).
+# Already have Postgres 18+? Drop the db service and set DATABASE_URL in .env.
+# Behind nginx, /v1/connect (the SDK's WebSocket) needs proxy_http_version 1.1, the Upgrade/Connection headers and
+# proxy_read_timeout 120s (a socket hears a tick every 20 s).
+name: pg-bus
+
+x-bus: &bus
+  build: .
+  image: spidey52/pg-bus:0.1.0
+  env_file: .env
+  environment:
+    DATABASE_URL: ${DATABASE_URL:-postgres://pg_bus:pg_bus@db:5432/pg_bus}
+  logging:
+    driver: json-file
+    options: { max-size: "50m", max-file: "5" }
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: pg_bus
+      POSTGRES_PASSWORD: pg_bus
+      POSTGRES_DB: pg_bus
+    volumes:
+      - pg-bus-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "pg_bus"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    <<: *bus
+    command: ["bun", "src/db/migrate.ts"]
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    <<: *bus
+    ports:
+      - "4024:4024"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    stop_grace_period: 35s
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4024/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  pg-bus-db:

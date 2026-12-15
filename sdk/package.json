@@ -1,0 +1,42 @@
+{
+  "name": "@spidey52/pg-bus",
+  "version": "0.1.0",
+  "description": "SDK for pg-bus: publish and subscribe to events over one WebSocket per process (leases, acks, retries, deadlines). Node 22+ and Bun.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.4"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.json",
+    "prepublishOnly": "bun run build"
+  },
+  "license": "MIT",
+  "keywords": [
+    "pubsub",
+    "events",
+    "postgres",
+    "queue",
+    "websocket",
+    "sdk"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/spidey52/pg-bus.git",
+    "directory": "sdk"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
