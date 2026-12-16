@@ -116,7 +116,9 @@ HTTP for publish-only services: `POST /v1/events` (Authorization: Bearer the ser
   replay since a time, send all dead or all expired again, delete.
 - **Services**: create (the key is shown once), limit the topics it may publish, new key, disable.
 
-Every page reads the admin API (`/v1/admin/*`, same token), so anything the UI shows can be scripted.
+Every view has its own link (filters and an open event are in the URL: `/ui/events?key=ORD-7`), ⌘K goes anywhere
+(a page, a subscription, a service, an event id or key), Esc goes back. Every page reads the admin API
+(`/v1/admin/*`, same token), so anything the UI shows can be scripted.
 
 ## Running
 
@@ -136,7 +138,10 @@ Behind nginx, `/v1/connect` needs the WebSocket upgrade headers (`proxy_http_ver
 
 ## Developing
 
-`bun install`, then `bun run dev` (`--watch`, DATABASE_URL from `.env`). `bun run test` builds the SDK and runs every
+`make install` (Bun for the server, npm for the page), then `bun run dev` (`--watch`, DATABASE_URL from `.env`). The
+page is `ui/` (Vite + React + Mantine): `bun run ui` builds it into `ui/dist`, which the API serves at `/ui/`;
+`bun run ui:dev` runs it with hot reload on :5197 against the API on :4025. The image builds it by itself.
+`bun run test` builds the SDK and runs every
 test against the real API: each run makes a throwaway database `pg_bus_test_*` on DATABASE_URL's server and drops it;
 the SDK is tested under Bun and Node. `make` lists the rest (image, releases).
 

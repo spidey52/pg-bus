@@ -5,8 +5,10 @@
   "scripts": {
     "dev": "bun --watch src/api.ts",
     "start": "bun src/api.ts",
+    "ui": "cd ui && npm install --no-audit --no-fund && npm run build",
+    "ui:dev": "cd ui && npm run dev",
     "test": "bun run sdk && bun test --timeout 30000",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && cd ui && npx tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun src/db/migrate.ts",
     "sdk": "cd sdk && rm -rf dist && ../node_modules/.bin/tsc -p tsconfig.json --typeRoots ../node_modules/@types"
@@ -22,7 +24,7 @@
     "drizzle-kit": "^0.31.11",
     "typescript": "^7.0.2"
   },
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Publish/subscribe between services with only Postgres: a small service, a web UI and an SDK (one WebSocket per process)",
   "license": "MIT"
 }

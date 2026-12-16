@@ -24,5 +24,9 @@ Read README.md first. Rules that are easy to break:
 - The SDK (`sdk/src/index.ts`) has no dependencies and must run on Node 22+ (global WebSocket) and Bun. Services get the tsc build `sdk/dist`, never the TS source; `bun run test` builds it first and runs it
   under Bun (flow.test.ts) and Node (node-sdk.test.ts). Bun's own transpiler once broke a function named `declare`.
 - Tests: `bun run test` makes a throwaway database `pg_bus_test_*` on DATABASE_URL's server and drops it.
+- **The page** is `ui/` (Vite + React + Mantine, npm, built into `ui/dist`, which the API serves at `/ui/`; any
+  /ui/ path without a file gets index.html). Layout rules: one toolbar line per page, view state in the URL, only the
+  table scrolls (sticky tinted header, footer), dialogs and drawers open from the URL so Back closes them.
 - Releases: `make release-image` (Docker Hub `spidey52/pg-bus`, amd64 + arm64) and `make release-sdk` (npm
-  `@spidey52/pg-bus`); the SDK and server versions move together.
+  `@spidey52/pg-bus`). The server (root `package.json`, the image tag) and the SDK (`sdk/package.json`) have their
+  own versions: the SDK moves only when `sdk/` changes (server 0.2.0 = new page, SDK still 0.1.0).

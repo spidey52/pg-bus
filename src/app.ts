@@ -4,7 +4,7 @@
  *   POST /v1/events            publish (Authorization: Bearer <service key>)
  *   GET  /v1/connect           the SDK's socket: subscribe, events, ack, nack, extend, publish (src/ws.ts, src/server.ts)
  *   *    /v1/admin/*           the admin API (Authorization: Bearer ADMIN_TOKEN), src/admin.ts
- *   GET  /ui                   the monitoring page (asks for the admin token, keeps it in the browser)
+ *   GET  /ui/*                 the monitoring page (ui/dist; asks for the admin token, keeps it in the browser)
  */
 import { Hono } from "hono";
 import { join } from "node:path";
@@ -43,17 +43,36 @@ app.post("/v1/events", requireClient, async (c) => {
 
 app.route("/v1/admin", admin);
 
-// ---------------------------------------------------------------- the UI (static files in src/ui)
-const UI = join(import.meta.dir, "ui");
-const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml" };
+// ---------------------------------------------------------------- the UI (ui/, built by Vite into ui/dist)
+const UI = join(import.meta.dir, "..", "ui", "dist");
+const TYPES: Record<string, string> = {
+  html: "text/html; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  svg: "image/svg+xml",
+  png: "image/png",
+  ico: "image/x-icon",
+  woff2: "font/woff2",
+  json: "application/json",
+};
+const NOT_BUILT = `<!doctype html><title>pg-bus</title><body style="font:14px system-ui;padding:40px">
+<h1 style="font-size:18px">pg-bus</h1><p>The page is not built: run <code>bun run ui</code> (ui/ into ui/dist). The API works without it.</p>`;
 
 app.get("/", (c) => c.redirect("/ui/"));
 app.get("/ui", (c) => c.redirect("/ui/"));
 app.get("/ui/*", async (c) => {
-  const rel = c.req.path.replace(/^\/ui\/?/, "") || "index.html";
-  if (rel.includes("..") || !/^[\w.-]+$/.test(rel)) return c.notFound();
-  const f = Bun.file(join(UI, rel));
-  if (!(await f.exists())) return c.notFound();
-  const ext = rel.split(".").pop() ?? "";
-  return new Response(f, { headers: { "Content-Type": TYPES[ext] ?? "application/octet-stream", "Cache-Control": "no-cache" } });
+  const rel = c.req.path.replace(/^\/ui\/?/, "");
+  if (rel.includes("..") || (rel && !/^[\w./-]+$/.test(rel))) return c.notFound();
+  // a file (assets/index-1a2b3c.js, favicon.svg): the hashed assets never change, so they are cached for good
+  if (/\.[a-z0-9]+$/i.test(rel)) {
+    const f = Bun.file(join(UI, rel));
+    if (!(await f.exists())) return c.notFound();
+    const ext = rel.split(".").pop() ?? "";
+    const cache = rel.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache";
+    return new Response(f, { headers: { "Content-Type": TYPES[ext] ?? "application/octet-stream", "Cache-Control": cache } });
+  }
+  // any other path is a view of the page (/ui/events?topic=…, /ui/subscriptions/<id>): index.html picks it
+  const index = Bun.file(join(UI, "index.html"));
+  if (!(await index.exists())) return c.html(NOT_BUILT, 503);
+  return new Response(index, { headers: { "Content-Type": TYPES.html!, "Cache-Control": "no-cache" } });
 });
