@@ -1,9 +1,9 @@
 // One subscription. One toolbar line: back, its name and state, the view (deliveries · consumers · settings), then
 // what can be done here (send dead / expired again, pause, replay, delete) and reload. A row of tiles, then the view.
 // The view, the status filter and the replay dialog live in the URL (?view= ?status= ?replay=1).
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActionIcon, Alert, Button, Group, Menu, Modal, Paper, SegmentedControl, Select, Stack, Table, Text, TextInput, Tooltip } from '@mantine/core';
-import { IconArrowLeft, IconDots, IconHistory, IconPlayerPause, IconPlayerPlay, IconRefresh, IconTrash } from '@tabler/icons-react';
+import { IconAlertTriangle, IconArrowLeft, IconDots, IconHistory, IconPlayerPause, IconPlayerPlay, IconRefresh, IconTrash } from '@tabler/icons-react';
 import { useParams } from '@tanstack/react-router';
 import { get, send } from './api';
 import { fmtDur, fmtInt, fmtWhen, fromInput, toInput, zoneLabel } from './format';
@@ -236,21 +236,61 @@ const SINCE = [
   { value: '168', label: '7 days' },
 ];
 
+/** what a replay would do (POST …/replay with dryRun: true) */
+type ReplayPlan = { events: number; fresh: number; delivered: number; failed: number; waiting: number; handling: number; queuedNow: number };
+const WORD = 'replay';
+
 function ReplayDialog({ s, onClose, onDone }: { s: Detail; onClose: () => void; onDone: () => void }) {
   const [since, setSince] = useState(() => toInput(new Date(Date.now() - 3600_000)));
   const [until, setUntil] = useState('');
+  const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
+  const [plan, setPlan] = useState<ReplayPlan | null>(null);
+  const [planError, setPlanError] = useState('');
   const Z = zoneLabel();
-  const go = async () => {
-    setBusy(true);
-    const body: Record<string, string> = { since: fromInput(since).toISOString() };
+  const range = () => {
+    const body: Record<string, unknown> = { since: fromInput(since).toISOString() };
     if (until) body.until = fromInput(until).toISOString();
-    const r = await act(() => send<{ queued: number }>('POST', `/subscriptions/${s.id}/replay`, body), (r) => (r.queued ? `${r.queued} events queued again` : 'No stored event in that time matches its topics'));
+    return body;
+  };
+
+  // count again whenever the time changes (a dry run: nothing is queued); a new count needs the word typed again
+  useEffect(() => {
+    setPlan(null);
+    setPlanError('');
+    setTyped('');
+    if (!since) return;
+    let stop = false;
+    const t = setTimeout(() => {
+      send<ReplayPlan>('POST', `/subscriptions/${s.id}/replay`, { ...range(), dryRun: true })
+        .then((p) => !stop && setPlan(p))
+        .catch((e) => !stop && setPlanError((e as Error).message));
+    }, 300);
+    return () => {
+      stop = true;
+      clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [since, until, s.id]);
+
+  const queued = plan ? plan.events - plan.handling : 0;
+  const ok = !!plan && queued > 0 && typed.trim().toLowerCase() === WORD;
+  const go = async () => {
+    if (!ok) return;
+    setBusy(true);
+    const r = await act(() => send<{ queued: number }>('POST', `/subscriptions/${s.id}/replay`, range()), (r) => (r.queued ? `${fmtInt(r.queued)} events queued again` : 'Nothing was queued'));
     setBusy(false);
     if (r) onDone();
   };
+  const line = (n: number, text: string, color?: string) =>
+    n > 0 && (
+      <Text size="sm" c={color}>
+        <b>{fmtInt(n)}</b> {text}
+      </Text>
+    );
+
   return (
-    <Modal opened onClose={onClose} title={<Text fw={600}>Replay to {s.name}</Text>} centered>
+    <Modal opened onClose={onClose} title={<Text fw={600}>Replay to {s.name}</Text>} centered size="lg">
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -259,7 +299,7 @@ function ReplayDialog({ s, onClose, onDone }: { s: Detail; onClose: () => void; 
       >
         <Stack gap="sm">
           <Text size="sm" c="dimmed">
-            Every stored event in this time that matches <b>{s.topics.join(' ')}</b> is handed to this subscription again, delivered ones too, with a fresh count of tries.
+            Every stored event in this time that matches <b>{s.topics.join(' ')}</b> is handed to this subscription again, with a fresh count of tries.
           </Text>
           <Group gap={6}>
             <Text size="xs" c="dimmed">
@@ -283,12 +323,70 @@ function ReplayDialog({ s, onClose, onDone }: { s: Detail; onClose: () => void; 
             <TextInput type="datetime-local" label={`From (${Z})`} description="Published at or after" value={since} onChange={(e) => setSince(e.currentTarget.value)} required />
             <TextInput type="datetime-local" label={`Until (${Z})`} description="Empty = now" value={until} onChange={(e) => setUntil(e.currentTarget.value)} />
           </Group>
+
+          <Paper withBorder p="sm" radius="sm">
+            {planError ? (
+              <Text size="sm" c="red">
+                {planError}
+              </Text>
+            ) : !plan ? (
+              <Text size="sm" c="dimmed">
+                Counting…
+              </Text>
+            ) : plan.events === 0 ? (
+              <Text size="sm" c="dimmed">
+                No stored event in this time matches its topics: nothing to replay.
+              </Text>
+            ) : (
+              <Stack gap={4}>
+                <Text size="sm" fw={600}>
+                  {fmtInt(plan.events)} events in this time match
+                </Text>
+                {line(plan.delivered, 'already handled: your handler runs them again', 'orange')}
+                {line(plan.failed, 'dead or expired: tried again')}
+                {line(plan.waiting, 'still waiting: start over with a fresh count of tries')}
+                {line(plan.fresh, 'never sent to this subscription: sent for the first time')}
+                {line(plan.handling, 'being handled right now: left alone', 'dimmed')}
+                {queued > s.maxInFlight && (
+                  <Text size="sm" c="dimmed">
+                    It hands out {s.maxInFlight} at once, so events published meanwhile wait behind these {fmtInt(queued)}
+                    {plan.queuedNow ? ` (and the ${fmtInt(plan.queuedNow)} already waiting)` : ''}.
+                  </Text>
+                )}
+              </Stack>
+            )}
+          </Paper>
+
+          {plan && plan.delivered > 0 && (
+            <Alert color="orange" variant="light" icon={<IconAlertTriangle size={16} />} p="sm">
+              <Text size="sm">
+                <b>{fmtInt(plan.delivered)} events this subscription already handled will run through its handler again.</b> That is only safe if the handler skips work it has done
+                (it gets the same <code>event.id</code> as the first time). To send only the failed ones, use <b>Send dead again</b> instead.
+              </Text>
+            </Alert>
+          )}
+
+          {plan && queued > 0 && (
+            <TextInput
+              label={
+                <>
+                  Type <code>{WORD}</code> to send {fmtInt(queued)} events again
+                </>
+              }
+              value={typed}
+              onChange={(e) => setTyped(e.currentTarget.value)}
+              placeholder={WORD}
+              autoComplete="off"
+              data-autofocus
+            />
+          )}
+
           <Group justify="flex-end" gap="xs">
             <Button variant="default" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" loading={busy} disabled={!since} leftSection={<IconHistory size={14} />}>
-              Replay
+            <Button type="submit" color={plan && plan.delivered > 0 ? 'orange' : undefined} loading={busy} disabled={!ok} leftSection={<IconHistory size={14} />}>
+              {queued > 0 ? `Replay ${fmtInt(queued)} events` : 'Replay'}
             </Button>
           </Group>
         </Stack>

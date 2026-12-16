@@ -362,10 +362,19 @@ describe("admin", () => {
     await s.events.subscribe("late.sub", { topics: ["replay.#"] }, (e) => void got.push((e.payload as any).i));
     await Bun.sleep(300);
     expect(got.length).toBe(0);
-    const r = await call("POST", `/v1/admin/subscriptions/${await subId("late.sub")}/replay`, { since });
+    const id = await subId("late.sub");
+    // a dry run counts and changes nothing
+    const dry = await call("POST", `/v1/admin/subscriptions/${id}/replay`, { since, dryRun: true });
+    expect(dry.json.data).toMatchObject({ events: 3, fresh: 3, delivered: 0, failed: 0, handling: 0 });
+    await Bun.sleep(200);
+    expect(got.length).toBe(0);
+    const r = await call("POST", `/v1/admin/subscriptions/${id}/replay`, { since });
     expect(r.json.data.queued).toBe(3);
     await until(() => got.length === 3);
     expect(got.sort()).toEqual([0, 1, 2]);
+    // replaying again: the same three are now delivered, so they would run through the handler a second time
+    await until(async () => (await call("POST", `/v1/admin/subscriptions/${id}/replay`, { since, dryRun: true })).json.data.delivered === 3);
+    expect((await call("POST", `/v1/admin/subscriptions/${id}/replay`, { since, until: new Date(Date.now() - 60_000).toISOString() })).status).toBe(400);
   });
 
   test("stats, lists, the UI", async () => {

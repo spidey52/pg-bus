@@ -113,7 +113,9 @@ HTTP for publish-only services: `POST /v1/events` (Authorization: Bearer the ser
   (which consumer, done / failed / lease ran out, time taken, error).
 - **Deliveries**: by status and subscription; send again or skip.
 - **Subscriptions**: the consumers connected now (VM, last seen), its settings (max age included), pause/resume,
-  replay since a time, send all dead or all expired again, delete.
+  replay a time window (it first counts what it would do, warns when already-handled events would run through the
+  handler again, and needs the word `replay` typed; the API: `POST /v1/admin/subscriptions/:id/replay` with
+  `{ since, until?, dryRun? }`), send all dead or all expired again, delete.
 - **Services**: create (the key is shown once), limit the topics it may publish, new key, disable.
 
 Every view has its own link (filters and an open event are in the URL: `/ui/events?key=ORD-7`), ⌘K goes anywhere

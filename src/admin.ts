@@ -226,17 +226,40 @@ admin.delete("/subscriptions/:id", async (c) => {
 
 /**
  * Queues the stored events from `since` (and up to `until`) that match this subscription again: missing deliveries
- * are made, existing ones are reset to pending with a fresh count of tries.
+ * are made, existing ones are reset to pending with a fresh count of tries (one being handled right now is left
+ * alone). `dryRun: true` changes nothing and answers what it would do, so the UI can warn before delivered events
+ * run through the handler again.
  */
 admin.post("/subscriptions/:id/replay", async (c) => {
   const b = await body(c);
   const since = new Date(String(b.since ?? ""));
   const until = b.until ? new Date(String(b.until)) : new Date();
   if (Number.isNaN(since.getTime()) || Number.isNaN(until.getTime())) throw new Bad("since (and until): ISO 8601 times");
+  if (since > until) throw new Bad("since is after until");
   const [s] = await db.select().from(subscriptions).where(eq(subscriptions.id, c.req.param("id")));
   if (!s) throw new Bad("No such subscription", 404);
   const topics = await pool.query(`select distinct topic from events where created_at >= $1 and created_at <= $2`, [since, until]);
   const matching = topics.rows.map((r) => r.topic as string).filter((t) => matchesAny(s.topics, t));
+
+  if (b.dryRun === true) {
+    const zero = { events: 0, fresh: 0, delivered: 0, failed: 0, waiting: 0, handling: 0, queuedNow: 0 };
+    const backlog = await pool.query(`select count(*)::int as n from deliveries where subscription_id = $1 and status = 'pending'`, [s.id]);
+    if (!matching.length) return c.json({ success: true, data: { ...zero, queuedNow: backlog.rows[0].n } });
+    const r = await pool.query(
+      `select count(*)::int as events,
+              count(*) filter (where d.id is null)::int as fresh,
+              count(*) filter (where d.status = 'delivered')::int as delivered,
+              count(*) filter (where d.status in ('dead', 'expired'))::int as failed,
+              count(*) filter (where d.status = 'pending' and d.claimed_by is null)::int as waiting,
+              count(*) filter (where d.status = 'pending' and d.claimed_by is not null)::int as handling
+         from events e
+         left join deliveries d on d.event_id = e.id and d.subscription_id = $1
+        where e.created_at >= $2 and e.created_at <= $3 and e.topic = any($4::text[])`,
+      [s.id, since, until, matching],
+    );
+    return c.json({ success: true, data: { ...r.rows[0], queuedNow: backlog.rows[0].n } });
+  }
+
   if (!matching.length) return c.json({ success: true, data: { queued: 0 } });
   const r = await pool.query(
     `insert into deliveries (event_id, subscription_id, key, next_attempt_at, expires_at)
